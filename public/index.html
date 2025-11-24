@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="et">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Task Manager (Vue CDN) — Sessioonipõhine auth</title>
+  <style>
+    body { font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; padding: 20px; max-width: 900px; margin: auto; }
+    .card { border:1px solid #eee; padding:12px; border-radius:8px; margin:12px 0; }
+    .row{display:flex;gap:8px;align-items:center;}
+    input, button, textarea { padding:8px; font-size:14px; }
+    .tasks-list{list-style:none;padding:0;margin:0;}
+    .task{display:flex;gap:8px;align-items:center;border-bottom:1px dashed #eee;padding:8px 0;}
+    .flex{flex:1;}
+    .small{font-size:13px;color:#666;}
+  </style>
+</head>
+<body>
+  <div id="app">
+    <h1>Task Manager</h1>
+
+    <div class="card" v-if="!loggedIn">
+      <h2>Logi sisse</h2>
+      <div class="row">
+        <input v-model="loginEmail" placeholder="Email" />
+        <input v-model="loginPassword" type="password" placeholder="Parool" />
+        <button @click="login">Logi sisse</button>
+      </div>
+      <h3>Loo konto</h3>
+      <div class="row">
+        <input v-model="registerEmail" placeholder="Email" />
+        <input v-model="registerPassword" type="password" placeholder="Parool" />
+        <button @click="register">Registreeri</button>
+      </div>
+    </div>
+
+    <div class="card" v-else>
+      <div class="row" style="justify-content:space-between;align-items:center;">
+        <div><strong>Tere,</strong> <span class="small">{{ userEmail }}</span></div>
+        <div>
+          <button @click="fetchTasks">Refresh</button>
+          <button @click="logout">Logi välja</button>
+        </div>
+      </div>
+
+      <hr/>
+
+      <h2>Lisa uus ülesanne</h2>
+      <div class="row">
+        <input v-model="newTaskTitle" placeholder="Pealkiri" class="flex" />
+        <input v-model="newTaskDesc" placeholder="Kirjeldus (valikuline)" class="flex" />
+        <button @click="createTask">Lisa</button>
+      </div>
+
+      <h3 style="margin-top:12px">Minu ülesanded</h3>
+      <ul class="tasks-list">
+        <li v-for="t in tasks" :key="t.id" class="task">
+          <input type="checkbox" v-model="t.done" @change="updateTask(t)" />
+          <div class="flex">
+            <input v-model="t.title" @blur="updateTask(t)" />
+            <div class="small">{{ t.description }}</div>
+          </div>
+          <div>
+            <button @click="startEdit(t)">Muuda</button>
+            <button @click="deleteTask(t.id)">Kustuta</button>
+          </div>
+        </li>
+      </ul>
+    </div>
+
+    <div v-if="editingTask" class="card">
+      <h3>Muuda ülesannet</h3>
+      <input v-model="editingTask.title" />
+      <textarea v-model="editingTask.description" rows="3" style="width:100%"></textarea>
+      <div class="row">
+        <label><input type="checkbox" v-model="editingTask.done" /> Tehtud</label>
+        <div style="flex:1"></div>
+        <button @click="saveEdit">Salvesta</button>
+        <button @click="cancelEdit">Loobu</button>
+      </div>
+    </div>
+
+    <div v-if="message" class="card">
+      <strong>Info:</strong> {{ message }}
+    </div>
+
+    <footer class="small" style="margin-top:20px">
+    </footer>
+  </div>
+
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+</body>
+<script>
+    // public/js/app.js
+const { createApp } = Vue;
+
+createApp({
+  data() {
+    return {
+      API_BASE: '', // kui backend teisel hostil, pane http://localhost:3000
+      loginEmail: '',
+      loginPassword: '',
+      registerEmail: '',
+      registerPassword: '',
+      userEmail: '',
+      tasks: [],
+      newTaskTitle: '',
+      newTaskDesc: '',
+      editingTask: null,
+      message: ''
+    };
+  },
+  computed: {
+    loggedIn() {
+      return !!this.userEmail;
+    }
+  },
+  mounted() {
+    // proovime laadida tasks — kui sessioon olemas, see töötab, muidu 401
+    this.fetchTasks();
+  },
+  methods: {
+    async register() {
+      if (!this.registerEmail || !this.registerPassword) { this.showMsg('Täida email ja parool'); return; }
+      try {
+        const res = await fetch(this.API_BASE + '/register', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: this.registerEmail, password: this.registerPassword })
+        });
+        if (!res.ok) {
+  let errMsg = 'Registreerimine ebaõnnestus';
+
+  try {
+    const text = await res.text();
+    let parsed;
+
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = null;
+    }
+
+    if (parsed && parsed.error) {
+      errMsg = parsed.error;
+    } else if (parsed && typeof parsed === 'string') {
+      errMsg = parsed;
+    } else if (typeof text === 'string' && text.trim() !== '') {
+      errMsg = text;
+    }
+  } catch (err) {
+    // ignore
+  }
+
+  throw new Error(errMsg); // ← nüüd alati puhas string
+}
+
+        this.showMsg('Registreerimine õnnestus; logi sisse');
+        this.registerEmail = ''; this.registerPassword = '';
+      } catch (err) {
+        this.showMsg(err.message);
+      }
+    },
+
+    async login() {
+      if (!this.loginEmail || !this.loginPassword) { this.showMsg('Täida email ja parool'); return; }
+      try {
+        const res = await fetch(this.API_BASE + '/login', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: this.loginEmail, password: this.loginPassword })
+        });
+        if (!res.ok) {
+          const txt = await res.text();
+          throw new Error(txt || 'Login ebaõnnestus');
+        }
+        const data = await res.json().catch(()=>({}));
+        this.userEmail = data.email || this.loginEmail;
+        this.loginEmail = ''; this.loginPassword = '';
+        this.showMsg('Sisselogitud');
+        await this.fetchTasks();
+      } catch (err) {
+        this.showMsg(err.message);
+      }
+    },
+
+    async logout() {
+      try {
+        await fetch(this.API_BASE + '/logout', {
+          method: 'POST',
+          credentials: 'include'
+        });
+      } catch (err) {
+        // ignore
+      } finally {
+        this.userEmail = '';
+        this.tasks = [];
+        this.showMsg('Väljalogitud');
+      }
+    },
+
+    async fetchTasks() {
+      try {
+        const res = await fetch(this.API_BASE + '/tasks', {
+          method: 'GET',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' }
+        });
+        if (!res.ok) {
+          // 401 -> mitte auth
+          if (res.status === 401) {
+            this.userEmail = '';
+            this.tasks = [];
+            return;
+          }
+          const txt = await res.text();
+          throw new Error(txt || 'Viga laadimisel');
+        }
+        const data = await res.json();
+        this.tasks = data;
+      } catch (err) {
+        // mitte nuhelda kasutajat liiga palju; näitame sõnumit
+        console.error(err);
+        //this.showMsg('Viga laadimisel: ' + err.message);
+      }
+    },
+
+    async createTask() {
+      if (!this.newTaskTitle) { this.showMsg('Kirjuta ülesande pealkiri'); return; }
+      try {
+        const res = await fetch(this.API_BASE + '/tasks', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title: this.newTaskTitle, description: this.newTaskDesc })
+        });
+        if (!res.ok) {
+          const txt = await res.text();
+          throw new Error(txt || 'Loomine ebaõnnestus');
+        }
+        this.newTaskTitle = ''; this.newTaskDesc = '';
+        this.showMsg('Ülesanne loodud');
+        await this.fetchTasks();
+      } catch (err) {
+        this.showMsg(err.message);
+      }
+    },
+
+    async updateTask(task) {
+      try {
+        const res = await fetch(this.API_BASE + '/tasks/' + encodeURIComponent(task.id), {
+          method: 'PUT',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title: task.title, description: task.description, done: !!task.done })
+        });
+        if (!res.ok) {
+          const txt = await res.text();
+          throw new Error(txt || 'Uuendamine ebaõnnestus');
+        }
+        this.showMsg('Ülesanne uuendatud');
+      } catch (err) {
+        this.showMsg(err.message);
+      }
+    },
+
+    async deleteTask(id) {
+      if (!confirm('Kustutada ülesanne?')) return;
+      try {
+        const res = await fetch(this.API_BASE + '/tasks/' + encodeURIComponent(id), {
+          method: 'DELETE',
+          credentials: 'include'
+        });
+        if (!res.ok && res.status !== 204) {
+          const txt = await res.text();
+          throw new Error(txt || 'Kustutamine ebaõnnestus');
+        }
+        this.showMsg('Ülesanne kustutatud');
+        await this.fetchTasks();
+      } catch (err) {
+        this.showMsg(err.message);
+      }
+    },
+
+    startEdit(t) {
+      this.editingTask = Object.assign({}, t);
+    },
+    cancelEdit() {
+      this.editingTask = null;
+    },
+    async saveEdit() {
+      if (!this.editingTask) return;
+      try {
+        const res = await fetch(this.API_BASE + '/tasks/' + encodeURIComponent(this.editingTask.id), {
+          method: 'PUT',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: this.editingTask.title,
+            description: this.editingTask.description,
+            done: !!this.editingTask.done
+          })
+        });
+        if (!res.ok) {
+          const txt = await res.text();
+          throw new Error(txt || 'Salvestamine ebaõnnestus');
+        }
+        this.showMsg('Muudatused salvestatud');
+        this.editingTask = null;
+        await this.fetchTasks();
+      } catch (err) {
+        this.showMsg(err.message);
+      }
+    },
+
+    showMsg(txt) {
+      this.message = txt;
+      setTimeout(()=>{ if (this.message === txt) this.message = ''; }, 4000);
+    }
+  }
+}).mount('#app');
+
+</script>
+</html>

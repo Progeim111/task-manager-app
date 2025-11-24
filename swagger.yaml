@@ -1,0 +1,219 @@
+openapi: 3.0.3
+info:
+  title: Task Manager API
+  version: 1.0.0
+  description: Sessioonipõhine auth + Task CRUD
+servers:
+  - url: http://localhost:3000
+    description: Local server
+
+paths:
+  /register:
+    post:
+      summary: Loo uus kasutaja
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+                - password
+              properties:
+                email:
+                  type: string
+                  example: user@example.com
+                password:
+                  type: string
+                  example: Passw0rd!
+      responses:
+        '201':
+          description: Kasutaja loodud
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                  email:
+                    type: string
+        '400':
+          description: Valideerimisviga
+        '409':
+          description: Kasutaja juba olemas
+        '500':
+          description: Serveri viga
+
+  /login:
+    post:
+      summary: Logi sisse
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+                - password
+              properties:
+                email:
+                  type: string
+                  example: user@example.com
+                password:
+                  type: string
+                  example: Passw0rd!
+      responses:
+        '200':
+          description: Sisselogitud
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  email:
+                    type: string
+        '400':
+          description: Email või parool puudub
+        '401':
+          description: Vale email või parool
+        '500':
+          description: Serveri viga
+
+  /logout:
+    post:
+      summary: Logi välja
+      responses:
+        '200':
+          description: Väljalogitud
+        '500':
+          description: Serveri viga
+
+  /tasks:
+    get:
+      summary: Hangi kasutaja ülesanded
+      responses:
+        '200':
+          description: Ülesannete list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Task'
+        '401':
+          description: Mitteautentitud
+    post:
+      summary: Loo uus ülesanne
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - title
+              properties:
+                title:
+                  type: string
+                  example: "Uus ülesanne"
+                description:
+                  type: string
+                  example: "Täpsustus..."
+      responses:
+        '201':
+          description: Ülesanne loodud
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        '400':
+          description: Pealkiri vajalik
+        '401':
+          description: Mitteautentitud
+        '500':
+          description: Serveri viga
+
+  /tasks/{id}:
+    put:
+      summary: Uuenda ülesannet
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                  example: "Muudetud pealkiri"
+                description:
+                  type: string
+                  example: "Muudetud kirjeldus"
+                done:
+                  type: boolean
+                  example: true
+      responses:
+        '200':
+          description: Ülesanne uuendatud
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        '401':
+          description: Mitteautentitud
+        '404':
+          description: Ülesannet ei leitud
+        '500':
+          description: Serveri viga
+    delete:
+      summary: Kustuta ülesanne
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '204':
+          description: Kustutatud
+        '401':
+          description: Mitteautentitud
+        '404':
+          description: Ülesannet ei leitud
+        '500':
+          description: Serveri viga
+
+components:
+  schemas:
+    Task:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 1
+        title:
+          type: string
+          example: "Õppida Vue"
+        description:
+          type: string
+          example: "Tee ülesanded ja harjuta CRUD-i"
+        done:
+          type: boolean
+          example: false
+        created_at:
+          type: string
+          format: date-time
+          example: "2025-11-25T00:00:00Z"
+        updated_at:
+          type: string
+          format: date-time
+          example: "2025-11-25T01:00:00Z"
